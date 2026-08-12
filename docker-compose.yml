@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: electrician-app-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: electrician_app_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: electrician-app-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Override the localhost values in application.properties so the container
+      # reaches Postgres by its compose service name instead of localhost.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/electrician_app_dev
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      APP_JWT_SECRET: change-this-to-a-long-random-secret-in-production-please
+      APP_JWT_EXPIRATION_MS: "86400000"
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # The browser runs on the host, so it reaches the backend via the
+        # published host port. This is baked into the static build.
+        VITE_API_URL: http://localhost:8080
+    container_name: electrician-app-frontend
+    depends_on:
+      - backend
+    # Host port 3000 is required — the backend CORS config only allows
+    # http://localhost:3000 as an origin.
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
