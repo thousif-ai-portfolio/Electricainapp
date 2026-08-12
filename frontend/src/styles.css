@@ -19,9 +19,11 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Electrician photo behind everything, with a light veil so content stays readable */
   background-color: var(--bg);
+  /* Lighter veil than before — this photo is already white/clean, so the tools
+     around the edges can show through more. */
   background-image:
-    linear-gradient(rgba(245, 246, 248, 0.65), rgba(245, 246, 248, 0.65)),
-    url('/bg-photo.avif');
+    linear-gradient(rgba(245, 246, 248, 0.4), rgba(245, 246, 248, 0.4)),
+    url('/bg-photo.png');
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
