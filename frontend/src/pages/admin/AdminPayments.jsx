@@ -1,21 +1,28 @@
 import { useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client.js';
+import { SkeletonTable } from '../../components/Skeleton.jsx';
+import Pager from '../../components/Pager.jsx';
 
 export default function AdminPayments() {
   const [payments, setPayments] = useState([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
 
   function load() {
     setLoading(true);
-    api.get('/api/admin/payments')
-      .then((res) => setPayments(res.data))
+    api.get(`/api/admin/payments?page=${page}&size=10`)
+      .then((res) => {
+        setPayments(res.data.content);
+        setTotalPages(res.data.totalPages);
+      })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, []);
+  useEffect(load, [page]);
 
   async function refund(id) {
     setBusyId(id);
@@ -34,7 +41,7 @@ export default function AdminPayments() {
     <div>
       {error && <p className="error">{error}</p>}
       {loading ? (
-        <p className="muted">Loading…</p>
+        <SkeletonTable rows={6} columns={5} />
       ) : payments.length === 0 ? (
         <p className="muted">No payments yet.</p>
       ) : (
@@ -72,6 +79,7 @@ export default function AdminPayments() {
           </tbody>
         </table>
       )}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} />
     </div>
   );
 }

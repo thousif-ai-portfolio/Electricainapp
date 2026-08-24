@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import api, { errorMessage } from '../api/client.js';
+import { SkeletonList } from '../components/Skeleton.jsx';
+import { useToast } from '../components/ToastContext.jsx';
 
 const EMPTY = {
   title: '',
@@ -13,6 +15,7 @@ const EMPTY = {
 };
 
 export default function Addresses() {
+  const toast = useToast();
   const [addresses, setAddresses] = useState([]);
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState('');
@@ -41,6 +44,7 @@ export default function Addresses() {
     try {
       await api.post('/api/addresses', form);
       setForm(EMPTY);
+      toast.success('Address saved ✓');
       load();
     } catch (err) {
       setError(errorMessage(err, 'Could not save address.'));
@@ -55,7 +59,7 @@ export default function Addresses() {
         <h2>My addresses</h2>
         {error && <p className="error">{error}</p>}
         {loading ? (
-          <p className="muted">Loading…</p>
+          <SkeletonList count={2} />
         ) : addresses.length === 0 ? (
           <p className="muted">No saved addresses yet.</p>
         ) : (

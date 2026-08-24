@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../api/client.js';
+import { useToast } from '../components/ToastContext.jsx';
+import { SkeletonList } from '../components/Skeleton.jsx';
+import { exactDate, friendlyDate, money, prettyStatus } from '../utils/format.js';
 
 function StatusBadge({ status }) {
   return <span className={`badge badge-${status}`}>{status.replace('_', ' ')}</span>;
@@ -21,6 +25,7 @@ function nextActions(status) {
 }
 
 export default function ElectricianDashboard() {
+  const toast = useToast();
   const [bookings, setBookings] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -36,23 +41,25 @@ export default function ElectricianDashboard() {
 
   useEffect(load, []);
 
-  async function run(promise, id) {
+  async function run(promise, id, successMsg) {
     setBusyId(id);
     setError('');
     try {
       await promise;
+      if (successMsg) toast.success(successMsg);
       load();
     } catch (err) {
-      setError(errorMessage(err, 'Action failed.'));
+      toast.error(errorMessage(err, 'Action failed.'));
     } finally {
       setBusyId(null);
     }
   }
 
-  const accept = (id) => run(api.patch(`/api/bookings/${id}/accept`), id);
-  const reject = (id) => run(api.patch(`/api/bookings/${id}/reject`), id);
+  const accept = (id) => run(api.patch(`/api/bookings/${id}/accept`), id, 'Booking accepted ✓');
+  const reject = (id) => run(api.patch(`/api/bookings/${id}/reject`), id, 'Booking rejected');
   const setStatus = (id, status) =>
-    run(api.patch(`/api/bookings/${id}/status`, { status }), id);
+    run(api.patch(`/api/bookings/${id}/status`, { status }), id,
+        status === 'COMPLETED' ? 'Job completed ✓' : 'Job started ✓');
 
   // Split into "needs attention" (pending) and the rest for a clearer layout.
   const pending = useMemo(() => bookings.filter((b) => b.status === 'PENDING'), [bookings]);
@@ -70,11 +77,11 @@ export default function ElectricianDashboard() {
           Customer: {b.customerName}
           {b.contactPhone && ` · 📞 ${b.contactPhone}`}
         </p>
-        <p>{new Date(b.bookingDate).toLocaleString()}</p>
+        <p title={exactDate(b.bookingDate)}>{friendlyDate(b.bookingDate)}</p>
         {b.preferredTime && <p className="muted">Preferred: {b.preferredTime}</p>}
         {b.problemDescription && <p>{b.problemDescription}</p>}
         <p className="muted">{b.addressCity}</p>
-        {b.totalAmount != null && <p className="price">₹{b.totalAmount}</p>}
+        {b.totalAmount != null && <p className="price">{money(b.totalAmount)}</p>}
 
         <div className="actions">
           {b.status === 'PENDING' && (
@@ -92,6 +99,7 @@ export default function ElectricianDashboard() {
               {a.label}
             </button>
           ))}
+          <Link className="btn-link" to={`/bookings/${b.id}`}>View details</Link>
         </div>
       </div>
     );
@@ -103,7 +111,7 @@ export default function ElectricianDashboard() {
       {error && <p className="error">{error}</p>}
 
       {loading ? (
-        <p className="muted">Loading…</p>
+        <SkeletonList count={3} />
       ) : (
         <>
           <section>

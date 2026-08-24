@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client.js';
+import { SkeletonTable } from '../../components/Skeleton.jsx';
 
 const EMPTY_SERVICE = {
   id: null,
@@ -101,7 +102,7 @@ export default function AdminCatalog() {
     }
   }
 
-  if (loading) return <p className="muted">Loading…</p>;
+  if (loading) return <SkeletonTable rows={6} columns={5} />;
 
   return (
     <div>

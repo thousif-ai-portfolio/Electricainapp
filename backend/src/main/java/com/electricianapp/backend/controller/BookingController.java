@@ -1,5 +1,6 @@
 package com.electricianapp.backend.controller;
 
+import com.electricianapp.backend.dto.booking.BookingDetailResponse;
 import com.electricianapp.backend.dto.booking.BookingResponse;
 import com.electricianapp.backend.dto.booking.CreateBookingRequest;
 import com.electricianapp.backend.dto.booking.UpdateBookingStatusRequest;
@@ -32,6 +33,18 @@ public class BookingController {
     @GetMapping("/electrician/me")
     public List<BookingResponse> myBookingsAsElectrician() {
         return bookingService.listForElectrician(currentUser.userId());
+    }
+
+    /** Full detail with the status-history timeline. */
+    @GetMapping("/{id}")
+    public BookingDetailResponse detail(@PathVariable Long id) {
+        return bookingService.getDetail(currentUser.userId(), currentUser.get().getRole(), id);
+    }
+
+    /** Customer cancels their own booking (PENDING or ACCEPTED only). */
+    @PatchMapping("/{id}/cancel")
+    public BookingResponse cancel(@PathVariable Long id) {
+        return bookingService.cancelByCustomer(currentUser.userId(), id);
     }
 
     @PatchMapping("/{id}/accept")

@@ -27,6 +27,7 @@ public class PaymentService {
     private final BookingRepository bookingRepository;
     private final CustomerRepository customerRepository;
     private final PaymentGateway paymentGateway;
+    private final NotificationService notificationService;
 
     @Transactional
     public PaymentResponse pay(Long userId, CreatePaymentRequest request) {
@@ -64,6 +65,13 @@ public class PaymentService {
         if (!result.success()) {
             throw new BadRequestException("Payment failed — please try again");
         }
+
+        if (booking.getElectrician() != null) {
+            notificationService.notify(booking.getElectrician().getUser().getId(),
+                    "Payment of ₹" + payment.getAmount() + " received for "
+                            + booking.getService().getServiceName());
+        }
+
         return PaymentResponse.from(payment);
     }
 }

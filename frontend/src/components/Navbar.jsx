@@ -1,5 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
+import NotificationBell from './NotificationBell.jsx';
+import Icon from './Icon.jsx';
 
 export default function Navbar() {
   const { user, isLoggedIn, logout } = useAuth();
@@ -12,7 +14,10 @@ export default function Navbar() {
 
   return (
     <nav className="navbar">
-      <Link to="/" className="brand">⚡ Electrician App</Link>
+      <Link to="/" className="brand">
+        <Icon name="bolt" size={20} />
+        Electrician App
+      </Link>
 
       <div className="nav-links">
         <Link to="/services">Services</Link>
@@ -30,7 +35,9 @@ export default function Navbar() {
         {isLoggedIn && user.role === 'ELECTRICIAN' && (
           <>
             <Link to="/electrician">Dashboard</Link>
-            <Link to="/electrician/profile">Profile</Link>
+            <Link to="/electrician/services">My Services</Link>
+            <Link to="/electrician/earnings">Earnings</Link>
+            <Link to="/electrician/profile">Public Profile</Link>
           </>
         )}
 
@@ -41,7 +48,11 @@ export default function Navbar() {
 
         {isLoggedIn ? (
           <>
-            <span className="nav-user">{user.name} ({user.role})</span>
+            <NotificationBell />
+            <Link to="/profile" className="nav-user">
+              <Icon name="user" size={16} />
+              {user.name}
+            </Link>
             <button className="btn-link" onClick={handleLogout}>Logout</button>
           </>
         ) : (

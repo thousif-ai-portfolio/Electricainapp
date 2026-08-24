@@ -47,7 +47,18 @@ export function AuthProvider({ children }) {
     persistUser(null);
   }
 
-  const value = { user, login, register, logout, isLoggedIn: !!user };
+  // Merge changed fields (e.g. a new name) into the stored user so the navbar
+  // and other components update without re-logging in.
+  function updateUser(changes) {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...changes };
+      localStorage.setItem(USER_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
+
+  const value = { user, login, register, logout, updateUser, isLoggedIn: !!user };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

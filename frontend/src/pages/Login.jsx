@@ -35,6 +35,9 @@ export default function Login() {
   return (
     <div className="card form-card">
       <h2>Login</h2>
+      {location.state?.resetDone && (
+        <p className="success">Password changed — log in with your new password.</p>
+      )}
       <form onSubmit={handleSubmit}>
         <label>
           Email
@@ -61,6 +64,9 @@ export default function Login() {
           {loading ? 'Logging in…' : 'Login'}
         </button>
       </form>
+      <p className="muted">
+        <Link to="/forgot-password">Forgot password?</Link>
+      </p>
       <p className="muted">
         No account? <Link to="/register">Register here</Link>
       </p>

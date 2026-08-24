@@ -34,6 +34,7 @@ class PaymentServiceTest {
     @Mock private BookingRepository bookingRepository;
     @Mock private CustomerRepository customerRepository;
     @Mock private PaymentGateway paymentGateway;
+    @Mock private NotificationService notificationService;
 
     @InjectMocks private PaymentService paymentService;
 

@@ -9,6 +9,7 @@ import com.electricianapp.backend.repository.ServiceCategoryRepository;
 import com.electricianapp.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -33,9 +34,17 @@ public class DataSeeder implements CommandLineRunner {
     private final ElectricalServiceRepository serviceRepository;
     private final PasswordEncoder passwordEncoder;
 
-    // Default admin credentials. Override via env vars in production.
-    private static final String ADMIN_EMAIL = "admin@electrician.app";
-    private static final String ADMIN_PASSWORD = "admin12345";
+    // Admin credentials come from configuration — never hardcoded, so they can
+    // differ per environment and never land in version control.
+    // Set APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD (see docker-compose.yml).
+    @Value("${app.admin.email:}")
+    private String adminEmail;
+
+    @Value("${app.admin.password:}")
+    private String adminPassword;
+
+    @Value("${app.admin.phone:0000000000}")
+    private String adminPhone;
 
     @Override
     public void run(String... args) {
@@ -44,18 +53,36 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedAdmin() {
-        if (userRepository.findByEmail(ADMIN_EMAIL).isPresent()) return;
+        if (adminEmail == null || adminEmail.isBlank()
+                || adminPassword == null || adminPassword.isBlank()) {
+            log.warn("No admin credentials configured (app.admin.email / app.admin.password) "
+                    + "— skipping admin seeding.");
+            return;
+        }
+        if (userRepository.findByEmail(adminEmail).isPresent()) return;
+
+        // Phone is unique across all users. When the configured admin email
+        // changes but an older admin still holds the placeholder number, the
+        // insert would fail and take the whole application down with it —
+        // skipping is the safe outcome, since an admin already exists.
+        if (userRepository.existsByPhone(adminPhone)) {
+            log.warn("Admin phone {} is already in use — skipping admin seeding for {}. "
+                    + "Set app.admin.phone to a free number if you want this account created.",
+                    adminPhone, adminEmail);
+            return;
+        }
 
         User admin = User.builder()
                 .name("Administrator")
-                .email(ADMIN_EMAIL)
-                .password(passwordEncoder.encode(ADMIN_PASSWORD))
-                .phone("0000000000")
+                .email(adminEmail)
+                .password(passwordEncoder.encode(adminPassword))
+                .phone(adminPhone)
                 .role(Role.ADMIN)
                 .isActive(true)
                 .build();
         userRepository.save(admin);
-        log.info("Seeded ADMIN account: {} / {}", ADMIN_EMAIL, ADMIN_PASSWORD);
+        // Deliberately does NOT log the password.
+        log.info("Seeded ADMIN account: {}", adminEmail);
     }
 
     private void seedCatalog() {

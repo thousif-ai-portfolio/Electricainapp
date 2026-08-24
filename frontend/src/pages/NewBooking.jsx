@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import api, { errorMessage } from '../api/client.js';
+import { useToast } from '../components/ToastContext.jsx';
+import StarRating from '../components/StarRating.jsx';
+import Icon from '../components/Icon.jsx';
+import { exactDate, friendlyDate, imageUrl, money, shortTime } from '../utils/format.js';
+import { SkeletonList } from '../components/Skeleton.jsx';
 
 // Booking wizard: /book/:serviceId
 //   Step 1 — Address & contact (address, phone, email, date & time)
@@ -23,6 +28,7 @@ const STEPS = ['Address & contact', 'Payment method', 'Confirm booking'];
 export default function NewBooking() {
   const { serviceId } = useParams();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [step, setStep] = useState(1);
   const [service, setService] = useState(null);
@@ -35,7 +41,10 @@ export default function NewBooking() {
   const [contactEmail, setContactEmail] = useState('');
   const [bookingDate, setBookingDate] = useState('');
   const [problemDescription, setProblemDescription] = useState('');
+  const [problemPhoto, setProblemPhoto] = useState('');   // /uploads/... path
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [electricianId, setElectricianId] = useState('');
+  const [electricianHours, setElectricianHours] = useState([]);
 
   // Inline "add new address" form
   const [showAddressForm, setShowAddressForm] = useState(false);
@@ -53,7 +62,9 @@ export default function NewBooking() {
     Promise.all([
       api.get('/api/services'),
       api.get('/api/addresses'),
-      api.get('/api/electricians'),
+      // Filtered by this service, so each electrician comes back with THEIR
+      // price for it — the customer sees the cost before booking, not after.
+      api.get(`/api/electricians?serviceId=${serviceId}`),
       api.get('/api/users/me'),
     ])
       .then(([svc, addr, elec, me]) => {
@@ -75,6 +86,36 @@ export default function NewBooking() {
       .catch((err) => setError(errorMessage(err)));
   }, [serviceId]);
 
+  // When a specific electrician is chosen, show their working hours.
+  useEffect(() => {
+    if (!electricianId) {
+      setElectricianHours([]);
+      return;
+    }
+    api.get(`/api/electricians/${electricianId}/availability`)
+      .then((res) => setElectricianHours(res.data))
+      .catch(() => setElectricianHours([]));
+  }, [electricianId]);
+
+  async function uploadProblemPhoto(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const { data } = await api.post('/api/files', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setProblemPhoto(data.url);
+      toast.success('Photo attached ✓');
+    } catch (err) {
+      toast.error(errorMessage(err, 'Upload failed.'));
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
   async function saveNewAddress() {
     setSavingAddress(true);
     setError('');
@@ -85,6 +126,7 @@ export default function NewBooking() {
       setAddressId(String(data.id));
       setNewAddress(EMPTY_ADDRESS);
       setShowAddressForm(false);
+      toast.success('Address saved ✓');
     } catch (err) {
       setError(errorMessage(err, 'Could not save address.'));
     } finally {
@@ -118,9 +160,12 @@ export default function NewBooking() {
       };
       if (electricianId) payload.electricianId = Number(electricianId);
       if (problemDescription) payload.problemDescription = problemDescription;
+      if (problemPhoto) payload.problemPhoto = problemPhoto;
 
-      await api.post('/api/bookings', payload);
-      navigate('/my-bookings');
+      const { data } = await api.post('/api/bookings', payload);
+      toast.success('Booking confirmed ✓');
+      // Straight to a confirmation screen rather than dropping them in a list.
+      navigate(`/booking-confirmed/${data.id}`);
     } catch (err) {
       setError(errorMessage(err, 'Could not create booking.'));
       setSubmitting(false);
@@ -130,7 +175,7 @@ export default function NewBooking() {
   if (!service) {
     return (
       <div>
-        {error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}
+        {error ? <p className="error">{error}</p> : <SkeletonList count={2} />}
         <Link to="/services">← Back to services</Link>
       </div>
     );
@@ -149,7 +194,9 @@ export default function NewBooking() {
           <p className="muted">{service.description}</p>
         </div>
         <div className="wizard-service-price">
-          <span className="price">₹{service.basePrice}</span>
+          <span className="price">
+            {money(selectedElectrician?.priceForService ?? service.basePrice)}
+          </span>
           {service.durationMinutes != null && (
             <span className="muted small">~{service.durationMinutes} min</span>
           )}
@@ -248,19 +295,90 @@ export default function NewBooking() {
           </label>
           <label>Date &amp; time *
             <input type="datetime-local" value={bookingDate}
+                   min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+                     .toISOString().slice(0, 16)}
                    onChange={(e) => setBookingDate(e.target.value)} />
           </label>
-          <label>Preferred electrician (optional)
-            <select value={electricianId} onChange={(e) => setElectricianId(e.target.value)}>
-              <option value="">No preference</option>
-              {electricians.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-          </label>
+          <fieldset className="picker-group">
+            <legend>Preferred electrician (optional)</legend>
+            <div className="picker-grid">
+              <button
+                type="button"
+                className={`picker-card ${electricianId === '' ? 'picker-selected' : ''}`}
+                onClick={() => setElectricianId('')}
+              >
+                <div className="avatar avatar-placeholder"><Icon name="bolt" /></div>
+                <div className="picker-body">
+                  <strong>No preference</strong>
+                  <span className="muted small">
+                    Any available electrician · {money(service.basePrice)}
+                  </span>
+                </div>
+              </button>
+
+              {electricians.map((e) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  className={`picker-card ${String(electricianId) === String(e.id) ? 'picker-selected' : ''}`}
+                  onClick={() => setElectricianId(String(e.id))}
+                >
+                  {imageUrl(e.profileImage)
+                    ? <img className="avatar" src={imageUrl(e.profileImage)} alt={e.name} />
+                    : <div className="avatar avatar-placeholder"><Icon name="user" /></div>}
+                  <div className="picker-body">
+                    <strong>{e.name}</strong>
+                    <span className="picker-meta">
+                      <StarRating value={e.averageRating || 0} />
+                      <span className="muted small">
+                        {e.reviewCount > 0 ? `${e.averageRating.toFixed(1)} (${e.reviewCount})` : 'New'}
+                      </span>
+                    </span>
+                    <span className="muted small">
+                      {e.experienceYears != null && `${e.experienceYears} yrs · `}
+                      <strong className="price-inline">
+                        {money(e.priceForService ?? service.basePrice)}
+                      </strong>
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+            {electricians.length === 0 && (
+              <p className="muted small">
+                No electricians have listed this service yet — book with no preference and
+                we'll assign someone.
+              </p>
+            )}
+          </fieldset>
+
+          {electricianId && electricianHours.length > 0 && (
+            <p className="notice small">
+              Working hours: {electricianHours.map((s) =>
+                `${s.dayOfWeek.slice(0, 3)} ${shortTime(s.startTime)}–${shortTime(s.endTime)}`
+              ).join(', ')}
+            </p>
+          )}
           <label>Describe the problem (optional)
             <textarea rows={3} value={problemDescription}
                       onChange={(e) => setProblemDescription(e.target.value)}
                       placeholder="e.g. Old fan needs to be replaced with a new one." />
           </label>
+          <div>
+            <label className="btn btn-small btn-secondary upload-btn">
+              <Icon name="camera" />
+              {uploadingPhoto ? 'Uploading…' : problemPhoto ? 'Change photo' : 'Add a photo of the problem'}
+              <input type="file" accept="image/*" hidden
+                     onChange={uploadProblemPhoto} disabled={uploadingPhoto} />
+            </label>
+            {problemPhoto && (
+              <img
+                className="photo-thumb"
+                src={imageUrl(problemPhoto)}
+                alt="Problem"
+              />
+            )}
+          </div>
 
           <div className="actions">
             <button className="btn" onClick={next}>Continue to payment</button>
@@ -304,7 +422,7 @@ export default function NewBooking() {
           <h3>Confirm your booking</h3>
           <dl className="summary">
             <dt>Service</dt>
-            <dd>{service.serviceName} — ₹{service.basePrice}</dd>
+            <dd>{service.serviceName} — {money(selectedElectrician?.priceForService ?? service.basePrice)}</dd>
             <dt>Address</dt>
             <dd>
               {selectedAddress
@@ -316,7 +434,7 @@ export default function NewBooking() {
             <dt>Email</dt>
             <dd>{contactEmail}</dd>
             <dt>Date &amp; time</dt>
-            <dd>{new Date(bookingDate).toLocaleString()}</dd>
+            <dd title={exactDate(bookingDate)}>{friendlyDate(bookingDate)}</dd>
             <dt>Electrician</dt>
             <dd>{selectedElectrician ? selectedElectrician.name : 'No preference'}</dd>
             <dt>Payment</dt>

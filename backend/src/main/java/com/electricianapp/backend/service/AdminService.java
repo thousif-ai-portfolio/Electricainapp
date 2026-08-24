@@ -15,10 +15,15 @@ import com.electricianapp.backend.exception.BadRequestException;
 import com.electricianapp.backend.exception.ResourceNotFoundException;
 import com.electricianapp.backend.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,9 +42,11 @@ public class AdminService {
 
     // ---------- Users ----------
 
-    public List<AdminUserResponse> listUsers(Role role) {
-        List<User> users = role != null ? userRepository.findByRole(role) : userRepository.findAll();
-        return users.stream().map(AdminUserResponse::from).toList();
+    public Page<AdminUserResponse> listUsers(Role role, Pageable pageable) {
+        Page<User> users = role != null
+                ? userRepository.findByRole(role, pageable)
+                : userRepository.findAll(pageable);
+        return users.map(AdminUserResponse::from);
     }
 
     @Transactional
@@ -152,17 +159,17 @@ public class AdminService {
 
     // ---------- Bookings ----------
 
-    public List<BookingResponse> listBookings(BookingStatus status) {
-        List<com.electricianapp.backend.entity.Booking> bookings = status != null
-                ? bookingRepository.findByStatus(status)
-                : bookingRepository.findAll();
-        return bookings.stream().map(BookingResponse::from).toList();
+    public Page<BookingResponse> listBookings(BookingStatus status, Pageable pageable) {
+        Page<com.electricianapp.backend.entity.Booking> bookings = status != null
+                ? bookingRepository.findByStatus(status, pageable)
+                : bookingRepository.findAll(pageable);
+        return bookings.map(BookingResponse::from);
     }
 
     // ---------- Payments ----------
 
-    public List<AdminPaymentResponse> listPayments() {
-        return paymentRepository.findAll().stream().map(AdminPaymentResponse::from).toList();
+    public Page<AdminPaymentResponse> listPayments(Pageable pageable) {
+        return paymentRepository.findAll(pageable).map(AdminPaymentResponse::from);
     }
 
     @Transactional
@@ -178,8 +185,8 @@ public class AdminService {
 
     // ---------- Reviews (moderation) ----------
 
-    public List<ReviewResponse> listReviews() {
-        return reviewRepository.findAll().stream().map(ReviewResponse::from).toList();
+    public Page<ReviewResponse> listReviews(Pageable pageable) {
+        return reviewRepository.findAll(pageable).map(ReviewResponse::from);
     }
 
     @Transactional
@@ -190,12 +197,61 @@ public class AdminService {
         reviewRepository.deleteById(reviewId);
     }
 
+    // ---------- Analytics ----------
+
+    public AnalyticsResponse analytics() {
+        // Bookings per day for the last 14 days (creation date), zeros included
+        // so the chart has a continuous axis.
+        LocalDate today = LocalDate.now();
+        Map<LocalDate, Long> perDay = new LinkedHashMap<>();
+        for (int i = 13; i >= 0; i--) {
+            perDay.put(today.minusDays(i), 0L);
+        }
+        // Counted in the database — only the 14 days we actually chart come back,
+        // instead of dragging every booking row into memory.
+        for (Object[] row : bookingRepository.countCreatedPerDaySince(today.minusDays(13).atStartOfDay())) {
+            LocalDate d = toLocalDate(row[0]);
+            if (d != null) perDay.computeIfPresent(d, (k, v) -> v + ((Number) row[1]).longValue());
+        }
+        List<AnalyticsResponse.DayCount> byDay = new ArrayList<>();
+        perDay.forEach((date, count) -> byDay.add(
+                AnalyticsResponse.DayCount.builder().date(date.toString()).count(count).build()));
+
+        // Revenue per month, also grouped in the database.
+        List<AnalyticsResponse.MonthAmount> byMonth = new ArrayList<>();
+        for (Object[] row : paymentRepository.findRevenueByMonth()) {
+            YearMonth month = YearMonth.of(((Number) row[0]).intValue(), ((Number) row[1]).intValue());
+            byMonth.add(AnalyticsResponse.MonthAmount.builder()
+                    .month(month.toString())
+                    .amount((BigDecimal) row[2])
+                    .build());
+        }
+
+        return AnalyticsResponse.builder()
+                .bookingsByDay(byDay)
+                .revenueByMonth(byMonth)
+                .build();
+    }
+
+    /**
+     * `cast(... as date)` comes back as java.sql.Date on some JDBC drivers and
+     * LocalDate on others, so normalise both.
+     */
+    private LocalDate toLocalDate(Object value) {
+        if (value instanceof LocalDate d) return d;
+        if (value instanceof java.sql.Date d) return d.toLocalDate();
+        if (value instanceof java.util.Date d) {
+            return d.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        }
+        return null;
+    }
+
     // ---------- Dashboard ----------
 
     public DashboardResponse dashboard() {
         Map<String, Long> byStatus = new LinkedHashMap<>();
         for (BookingStatus status : BookingStatus.values()) {
-            byStatus.put(status.name(), (long) bookingRepository.findByStatus(status).size());
+            byStatus.put(status.name(), bookingRepository.countByStatus(status));
         }
 
         BigDecimal revenue = paymentRepository.findAll().stream()

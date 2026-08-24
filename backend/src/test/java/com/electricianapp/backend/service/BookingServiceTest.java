@@ -33,6 +33,10 @@ class BookingServiceTest {
     @Mock private AddressRepository addressRepository;
     @Mock private ElectricalServiceRepository electricalServiceRepository;
     @Mock private ElectricianServiceRepository electricianServiceRepository;
+    @Mock private NotificationService notificationService;
+    @Mock private UserRepository userRepository;
+    @Mock private ElectricianAvailabilityRepository availabilityRepository;
+    @Mock private PaymentRepository paymentRepository;
 
     @InjectMocks private BookingService bookingService;
 
@@ -191,6 +195,35 @@ class BookingServiceTest {
 
         assertThrows(BadRequestException.class,
                 () -> bookingService.updateStatus(2L, 60L, BookingStatus.COMPLETED));
+    }
+
+    // ---------- customer cancellation ----------
+
+    @Test
+    void cancelByCustomer_cancelsOwnPendingBooking() {
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .status(BookingStatus.PENDING).build();
+        when(customerRepository.findByUserId(1L)).thenReturn(Optional.of(customer));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        BookingResponse response = bookingService.cancelByCustomer(1L, 60L);
+
+        assertEquals(BookingStatus.CANCELLED, response.getStatus());
+        verify(historyRepository).save(any(BookingStatusHistory.class));
+    }
+
+    @Test
+    void cancelByCustomer_rejectsCompletedBooking() {
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .status(BookingStatus.COMPLETED).build();
+        when(customerRepository.findByUserId(1L)).thenReturn(Optional.of(customer));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+
+        assertThrows(BadRequestException.class, () -> bookingService.cancelByCustomer(1L, 60L));
+        verify(bookingRepository, never()).save(any());
     }
 
     // ---------- reject ----------

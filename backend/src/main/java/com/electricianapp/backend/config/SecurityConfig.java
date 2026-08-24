@@ -54,12 +54,19 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/uploads/**").permitAll()
                         .requestMatchers("/api/services/**", "/api/service-categories/**").permitAll()
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // MUST come before the {id} patterns below: {id} also matches
+                        // the literal segment "me", and the first matching rule wins.
+                        // Without this, /api/electricians/me/... would be treated as
+                        // public and blow up on the anonymous principal.
+                        .requestMatchers("/api/electricians/me", "/api/electricians/me/**")
+                                .hasAnyRole("ELECTRICIAN", "ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/electricians", "/api/electricians/{id}",
-                                "/api/electricians/{id}/reviews", "/api/electricians/{id}/rating").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/electricians/me/**").hasAnyRole("ELECTRICIAN", "ADMIN")
+                                "/api/electricians/{id}/reviews", "/api/electricians/{id}/rating",
+                                "/api/electricians/{id}/availability").permitAll()
                         .anyRequest().authenticated())
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
