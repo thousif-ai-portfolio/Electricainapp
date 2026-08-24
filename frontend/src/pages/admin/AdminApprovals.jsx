@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client.js';
+import { SkeletonTable } from '../../components/Skeleton.jsx';
 
 export default function AdminApprovals() {
   const [electricians, setElectricians] = useState([]);
@@ -34,7 +35,7 @@ export default function AdminApprovals() {
     <div>
       {error && <p className="error">{error}</p>}
       {loading ? (
-        <p className="muted">Loading…</p>
+        <SkeletonTable rows={6} columns={5} />
       ) : electricians.length === 0 ? (
         <p className="muted">No electricians registered yet.</p>
       ) : (

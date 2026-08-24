@@ -1,23 +1,38 @@
 import { useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client.js';
+import { SkeletonTable } from '../../components/Skeleton.jsx';
+import Pager from '../../components/Pager.jsx';
 
 export default function AdminUsers() {
   const [users, setUsers] = useState([]);
   const [roleFilter, setRoleFilter] = useState(''); // '' = all
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
 
   function load() {
     setLoading(true);
-    const url = roleFilter ? `/api/admin/users?role=${roleFilter}` : '/api/admin/users';
-    api.get(url)
-      .then((res) => setUsers(res.data))
+    const params = new URLSearchParams({ page, size: 10 });
+    if (roleFilter) params.set('role', roleFilter);
+    api.get(`/api/admin/users?${params}`)
+      .then((res) => {
+        setUsers(res.data.content);
+        setTotalPages(res.data.totalPages);
+      })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, [roleFilter]);
+  useEffect(load, [roleFilter, page]);
+
+  // Reset the page in the same event as the filter change so only ONE request
+  // fires — two effects raced and the slower response could win.
+  function changeRole(value) {
+    setRoleFilter(value);
+    setPage(0);
+  }
 
   async function setActive(id, active) {
     setBusyId(id);
@@ -36,7 +51,7 @@ export default function AdminUsers() {
     <div>
       <div className="filter-row">
         <label>Filter by role
-          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+          <select value={roleFilter} onChange={(e) => changeRole(e.target.value)}>
             <option value="">All</option>
             <option value="CUSTOMER">Customers</option>
             <option value="ELECTRICIAN">Electricians</option>
@@ -47,7 +62,7 @@ export default function AdminUsers() {
 
       {error && <p className="error">{error}</p>}
       {loading ? (
-        <p className="muted">Loading…</p>
+        <SkeletonTable rows={6} columns={5} />
       ) : (
         <table className="table">
           <thead>
@@ -85,6 +100,7 @@ export default function AdminUsers() {
           </tbody>
         </table>
       )}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} />
     </div>
   );
 }

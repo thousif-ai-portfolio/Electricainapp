@@ -1,6 +1,7 @@
 package com.electricianapp.backend.dto.booking;
 
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
@@ -22,11 +23,15 @@ public class CreateBookingRequest {
     private Long addressId;
 
     @NotNull
+    @Future(message = "Booking date must be in the future")
     private LocalDateTime bookingDate;
 
     private LocalTime preferredTime;
 
     private String problemDescription;
+
+    // URL returned by POST /api/files (optional photo of the problem)
+    private String problemPhoto;
 
     // How the customer intends to pay: UPI / CARD / PAY_AFTER_SERVICE
     @Pattern(regexp = "UPI|CARD|PAY_AFTER_SERVICE", message = "must be UPI, CARD or PAY_AFTER_SERVICE")

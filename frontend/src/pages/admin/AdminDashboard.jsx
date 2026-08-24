@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api/client.js';
+import { SkeletonCards } from '../../components/Skeleton.jsx';
+import { money } from '../../utils/format.js';
 
 function Stat({ label, value }) {
   return (
@@ -12,16 +14,23 @@ function Stat({ label, value }) {
 
 export default function AdminDashboard() {
   const [data, setData] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.get('/api/admin/dashboard')
-      .then((res) => setData(res.data))
+    Promise.all([api.get('/api/admin/dashboard'), api.get('/api/admin/analytics')])
+      .then(([dash, ana]) => {
+        setData(dash.data);
+        setAnalytics(ana.data);
+      })
       .catch((err) => setError(errorMessage(err)));
   }, []);
 
   if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return <SkeletonCards count={4} />;
+
+  const maxDay = analytics ? Math.max(...analytics.bookingsByDay.map((d) => d.count), 1) : 1;
+  const maxMonth = analytics ? Math.max(...analytics.revenueByMonth.map((m) => Number(m.amount)), 1) : 1;
 
   return (
     <div>
@@ -43,6 +52,44 @@ export default function AdminDashboard() {
           </div>
         ))}
       </div>
+
+      {analytics && (
+        <>
+          <h3 className="section-title">Bookings — last 14 days</h3>
+          <div className="card column-chart">
+            {analytics.bookingsByDay.map((d) => (
+              <div key={d.date} className="column-item" title={`${d.date}: ${d.count}`}>
+                <span className="column-count">{d.count > 0 ? d.count : ''}</span>
+                <div
+                  className="column-bar"
+                  style={{ height: `${(d.count / maxDay) * 100}%` }}
+                />
+                <span className="column-label">{d.date.slice(8)}</span>
+              </div>
+            ))}
+          </div>
+
+          <h3 className="section-title">Revenue by month</h3>
+          {analytics.revenueByMonth.length === 0 ? (
+            <p className="muted">No successful payments yet.</p>
+          ) : (
+            <div className="bar-chart card">
+              {analytics.revenueByMonth.map((m) => (
+                <div key={m.month} className="bar-row">
+                  <span className="bar-label">{m.month}</span>
+                  <div className="bar-track">
+                    <div
+                      className="bar-fill"
+                      style={{ width: `${(Number(m.amount) / maxMonth) * 100}%` }}
+                    />
+                  </div>
+                  <span className="bar-value">{money(m.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -8,6 +8,10 @@ import com.electricianapp.backend.entity.enums.Role;
 import com.electricianapp.backend.service.AdminService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,11 +28,21 @@ public class AdminController {
 
     private final AdminService adminService;
 
+    /** Newest-first pagination shared by the list endpoints below. */
+    private Pageable pageOf(int page, int size) {
+        // Clamp both bounds — PageRequest.of throws on a negative page or size < 1,
+        // which would surface as a 500 rather than a validation error.
+        return PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)),
+                Sort.by("id").descending());
+    }
+
     // ---------- Users ----------
 
     @GetMapping("/users")
-    public List<AdminUserResponse> listUsers(@RequestParam(required = false) Role role) {
-        return adminService.listUsers(role);
+    public Page<AdminUserResponse> listUsers(@RequestParam(required = false) Role role,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "10") int size) {
+        return adminService.listUsers(role, pageOf(page, size));
     }
 
     @PatchMapping("/users/{id}/status")
@@ -97,15 +111,18 @@ public class AdminController {
     // ---------- Bookings ----------
 
     @GetMapping("/bookings")
-    public List<BookingResponse> listBookings(@RequestParam(required = false) BookingStatus status) {
-        return adminService.listBookings(status);
+    public Page<BookingResponse> listBookings(@RequestParam(required = false) BookingStatus status,
+                                              @RequestParam(defaultValue = "0") int page,
+                                              @RequestParam(defaultValue = "10") int size) {
+        return adminService.listBookings(status, pageOf(page, size));
     }
 
     // ---------- Payments ----------
 
     @GetMapping("/payments")
-    public List<AdminPaymentResponse> listPayments() {
-        return adminService.listPayments();
+    public Page<AdminPaymentResponse> listPayments(@RequestParam(defaultValue = "0") int page,
+                                                   @RequestParam(defaultValue = "10") int size) {
+        return adminService.listPayments(pageOf(page, size));
     }
 
     @PostMapping("/payments/{id}/refund")
@@ -116,8 +133,9 @@ public class AdminController {
     // ---------- Reviews (moderation) ----------
 
     @GetMapping("/reviews")
-    public List<ReviewResponse> listReviews() {
-        return adminService.listReviews();
+    public Page<ReviewResponse> listReviews(@RequestParam(defaultValue = "0") int page,
+                                            @RequestParam(defaultValue = "10") int size) {
+        return adminService.listReviews(pageOf(page, size));
     }
 
     @DeleteMapping("/reviews/{id}")
@@ -131,5 +149,10 @@ public class AdminController {
     @GetMapping("/dashboard")
     public DashboardResponse dashboard() {
         return adminService.dashboard();
+    }
+
+    @GetMapping("/analytics")
+    public AnalyticsResponse analytics() {
+        return adminService.analytics();
     }
 }

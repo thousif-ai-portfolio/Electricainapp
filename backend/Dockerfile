@@ -16,8 +16,11 @@ RUN mvn -q clean package -DskipTests
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
-# Run as a non-root user for safety.
-RUN useradd --system --uid 1001 spring
+# Run as a non-root user for safety. /uploads must exist and be owned by that
+# user BEFORE the volume is created from it, or uploads will fail on permission.
+RUN useradd --system --uid 1001 spring \
+    && mkdir /uploads \
+    && chown spring:spring /uploads
 USER spring
 
 COPY --from=build /app/target/backend-0.0.1-SNAPSHOT.jar app.jar

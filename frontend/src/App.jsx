@@ -5,13 +5,20 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import ForgotPassword from './pages/ForgotPassword.jsx';
 import Services from './pages/Services.jsx';
 import Electricians from './pages/Electricians.jsx';
+import ElectricianDetail from './pages/ElectricianDetail.jsx';
 import NewBooking from './pages/NewBooking.jsx';
 import CustomerBookings from './pages/CustomerBookings.jsx';
 import Addresses from './pages/Addresses.jsx';
 import ElectricianDashboard from './pages/ElectricianDashboard.jsx';
 import ElectricianProfile from './pages/ElectricianProfile.jsx';
+import MyServices from './pages/MyServices.jsx';
+import ElectricianEarnings from './pages/ElectricianEarnings.jsx';
+import Profile from './pages/Profile.jsx';
+import BookingDetail from './pages/BookingDetail.jsx';
+import BookingConfirmation from './pages/BookingConfirmation.jsx';
 
 import AdminLayout from './pages/admin/AdminLayout.jsx';
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
@@ -32,8 +39,10 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/services" element={<Services />} />
           <Route path="/electricians" element={<Electricians />} />
+          <Route path="/electricians/:id" element={<ElectricianDetail />} />
 
           {/* Customer pages */}
           {/* Booking starts from a service card; /book alone just shows the catalog */}
@@ -43,6 +52,14 @@ export default function App() {
             element={
               <ProtectedRoute roles={['CUSTOMER']}>
                 <NewBooking />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/booking-confirmed/:id"
+            element={
+              <ProtectedRoute roles={['CUSTOMER']}>
+                <BookingConfirmation />
               </ProtectedRoute>
             }
           />
@@ -63,12 +80,46 @@ export default function App() {
             }
           />
 
+          {/* Any logged-in user */}
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <Profile />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/bookings/:id"
+            element={
+              <ProtectedRoute>
+                <BookingDetail />
+              </ProtectedRoute>
+            }
+          />
+
           {/* Electrician pages */}
           <Route
             path="/electrician"
             element={
               <ProtectedRoute roles={['ELECTRICIAN']}>
                 <ElectricianDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/electrician/services"
+            element={
+              <ProtectedRoute roles={['ELECTRICIAN']}>
+                <MyServices />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/electrician/earnings"
+            element={
+              <ProtectedRoute roles={['ELECTRICIAN']}>
+                <ElectricianEarnings />
               </ProtectedRoute>
             }
           />

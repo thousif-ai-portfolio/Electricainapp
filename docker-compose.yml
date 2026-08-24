@@ -30,8 +30,24 @@ services:
       SPRING_DATASOURCE_PASSWORD: postgres
       APP_JWT_SECRET: change-this-to-a-long-random-secret-in-production-please
       APP_JWT_EXPIRATION_MS: "86400000"
+      APP_UPLOAD_DIR: /uploads
+      # Seeded admin account. Change these — and never commit real credentials.
+      APP_ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@electrician.app}
+      APP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme12345}
+      # --- Real email (optional) ---
+      # Uncomment and fill these to send OTPs to real inboxes via Gmail.
+      # Without them, OTPs are printed to the backend log instead.
+      # SPRING_MAIL_HOST: smtp.gmail.com
+      # SPRING_MAIL_PORT: "587"
+      # SPRING_MAIL_USERNAME: your@gmail.com
+      # SPRING_MAIL_PASSWORD: your-16-char-app-password
+      # SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      # SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
     ports:
       - "8080:8080"
+    volumes:
+      # Uploaded photos survive container rebuilds.
+      - uploads_data:/uploads
 
   frontend:
     build:
@@ -50,3 +66,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:

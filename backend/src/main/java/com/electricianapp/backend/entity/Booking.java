@@ -48,6 +48,10 @@ public class Booking {
     @Column(columnDefinition = "TEXT")
     private String problemDescription;
 
+    // Optional photo of the problem, uploaded via /api/files (path like /uploads/x.jpg)
+    @Column(length = 255)
+    private String problemPhoto;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
