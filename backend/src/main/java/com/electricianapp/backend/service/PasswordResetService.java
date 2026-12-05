@@ -9,13 +9,16 @@ import com.electricianapp.backend.exception.BadRequestException;
 import com.electricianapp.backend.notification.OtpSender;
 import com.electricianapp.backend.repository.PasswordResetOtpRepository;
 import com.electricianapp.backend.repository.UserRepository;
+import com.electricianapp.backend.security.RateLimiter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -30,6 +33,7 @@ public class PasswordResetService {
     private final PasswordResetOtpRepository otpRepository;
     private final PasswordEncoder passwordEncoder;
     private final OtpSender otpSender;
+    private final RateLimiter rateLimiter;
 
     /**
      * Step 1: generate and send an OTP. Always succeeds from the caller's point
@@ -39,6 +43,8 @@ public class PasswordResetService {
     @Transactional
     public void forgotPassword(ForgotPasswordRequest request) {
         String email = request.getEmail().trim();
+        // Checked before the lookup so known and unknown emails behave the same.
+        rateLimiter.check("forgot:" + email.toLowerCase(Locale.ROOT), 3, Duration.ofMinutes(15));
         if (userRepository.findByEmail(email).isEmpty()) {
             return; // silently ignore unknown emails
         }
@@ -63,6 +69,7 @@ public class PasswordResetService {
     @Transactional
     public String verifyOtp(VerifyOtpRequest request) {
         String email = request.getEmail().trim();
+        rateLimiter.check("verify:" + email.toLowerCase(Locale.ROOT), 10, Duration.ofMinutes(15));
         PasswordResetOtp record = otpRepository.findByEmail(email)
                 .orElseThrow(() -> new BadRequestException("Invalid or expired OTP"));
 

@@ -1,5 +1,6 @@
 package com.electricianapp.backend.security;
 
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +10,7 @@ import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -37,12 +39,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = authHeader.substring(7);
-        String email = jwtService.extractEmail(token);
+        String email;
+        UserDetails userDetails;
+        try {
+            email = jwtService.extractEmail(token);
+            userDetails = email == null ? null : userDetailsService.loadUserByUsername(email);
+        } catch (JwtException | IllegalArgumentException | UsernameNotFoundException e) {
+            // Expired, tampered or orphaned token: carry on as anonymous so public
+            // endpoints still work and protected ones answer 401.
+            filterChain.doFilter(request, response);
+            return;
+        }
 
-        if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            UserDetails userDetails = userDetailsService.loadUserByUsername(email);
-
-            if (userDetails instanceof UserPrincipal principal && jwtService.isTokenValid(token, principal)) {
+        if (userDetails != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            // isEnabled(): a deactivated user's existing tokens stop working at once.
+            if (userDetails instanceof UserPrincipal principal && principal.isEnabled()
+                    && jwtService.isTokenValid(token, principal)) {
                 UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                         userDetails, null, userDetails.getAuthorities());
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
