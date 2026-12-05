@@ -20,8 +20,8 @@ export async function register(page, user, role = 'CUSTOMER') {
   await page.getByLabel('Password').fill(user.password);
   await page.getByLabel('I am a…').selectOption(role);
   await page.getByRole('button', { name: 'Register' }).click();
-  // Navbar shows "<name> (<role>)" once logged in.
-  await page.getByText(`${user.name} (${role})`).waitFor();
+  // Navbar shows the user's name (linking to /profile) once logged in.
+  await page.getByRole('link', { name: user.name }).waitFor();
 }
 
 /** Log in through the UI. */

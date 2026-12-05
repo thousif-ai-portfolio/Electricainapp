@@ -34,7 +34,7 @@ test.describe('Role-based access', () => {
   test('electrician sees dashboard but not customer booking nav', async ({ page }) => {
     const user = uniqueUser('elecnav');
     await register(page, user, 'ELECTRICIAN');
-    await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'My Bookings' })).not.toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'My Bookings' })).not.toBeVisible();
   });
 });
