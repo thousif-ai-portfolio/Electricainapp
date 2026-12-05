@@ -21,6 +21,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -307,5 +309,61 @@ class BookingServiceTest {
         when(electricianRepository.findByUserId(3L)).thenReturn(Optional.of(other));
 
         assertBlocked(() -> bookingService.updateStatus(3L, 60L, BookingStatus.IN_PROGRESS));
+    }
+
+    // ---------- double booking ----------
+
+    private void electricianAlreadyBusyAt(LocalDateTime start) {
+        Booking busy = Booking.builder()
+                .id(70L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
+                .bookingDate(start).status(BookingStatus.ACCEPTED).build();
+        when(bookingRepository.findByElectricianIdAndStatusInAndBookingDateBetween(
+                eq(20L), anyCollection(), any(), any())).thenReturn(List.of(busy));
+    }
+
+    @Test
+    void accept_blocksJobOverlappingAnAcceptedOne() {
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        service.setDurationMinutes(60);
+        electricianAlreadyBusyAt(start);
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .bookingDate(start.plusMinutes(30)).status(BookingStatus.PENDING).build();
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> bookingService.accept(2L, 60L));
+        assertTrue(ex.getMessage().contains("already has a job"));
+        verify(bookingRepository, never()).save(any());
+    }
+
+    @Test
+    void accept_allowsJobRightAfterAnAcceptedOne() {
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        service.setDurationMinutes(60);
+        electricianAlreadyBusyAt(start);
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .bookingDate(start.plusMinutes(60)).status(BookingStatus.PENDING).build();
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertEquals(BookingStatus.ACCEPTED, bookingService.accept(2L, 60L).getStatus());
+    }
+
+    @Test
+    void createBooking_blocksRequestedElectricianWhoIsBusy() {
+        CreateBookingRequest r = request(20L);
+        service.setDurationMinutes(60);
+        electricianAlreadyBusyAt(r.getBookingDate().minusMinutes(15));
+        when(customerRepository.findByUserId(1L)).thenReturn(Optional.of(customer));
+        when(electricalServiceRepository.findById(40L)).thenReturn(Optional.of(service));
+        when(addressRepository.findById(50L)).thenReturn(Optional.of(address));
+        when(electricianRepository.findById(20L)).thenReturn(Optional.of(approvedElectrician));
+
+        assertThrows(BadRequestException.class, () -> bookingService.createBooking(1L, r));
+        verify(bookingRepository, never()).save(any());
     }
 }

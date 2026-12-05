@@ -121,4 +121,22 @@ class PaymentServiceTest {
         assertThrows(BadRequestException.class, () -> paymentService.pay(5L, r));
         verify(paymentGateway, never()).charge(anyLong(), any(), anyString());
     }
+
+    @Test
+    void pay_retriesOnTheSameRecord_afterAFailedAttempt() {
+        Payment failed = Payment.builder().id(5L).booking(completedBooking)
+                .paymentStatus(PaymentStatus.FAILED).transactionId("GW-FAIL").build();
+        when(customerRepository.findByUserId(1L)).thenReturn(Optional.of(customer));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(completedBooking));
+        when(paymentRepository.findByBookingId(60L)).thenReturn(Optional.of(failed));
+        when(paymentGateway.charge(anyLong(), any(BigDecimal.class), anyString()))
+                .thenReturn(new PaymentGateway.Result("GW-OK", true));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PaymentResponse response = paymentService.pay(1L, request());
+
+        assertEquals(PaymentStatus.SUCCESS, response.getPaymentStatus());
+        assertEquals("GW-OK", response.getTransactionId());
+        verify(paymentRepository).save(same(failed));
+    }
 }
