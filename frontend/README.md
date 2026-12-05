@@ -27,7 +27,8 @@ npm run dev
 ```
 
 Opens on **http://localhost:3000** — this port is required because the backend's
-CORS config (`SecurityConfig.java`) only allows `http://localhost:3000`.
+CORS config allows `http://localhost:3000` by default (set `APP_CORS_ALLOWED_ORIGINS`
+to allow other origins).
 
 ## Build (production)
 
