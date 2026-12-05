@@ -179,6 +179,7 @@ class BookingServiceTest {
                 .service(service).address(address)
                 .status(BookingStatus.ACCEPTED).build();
         when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BookingResponse response = bookingService.updateStatus(2L, 60L, BookingStatus.IN_PROGRESS);
@@ -189,12 +190,15 @@ class BookingServiceTest {
     @Test
     void updateStatus_rejectsPendingToCompleted() {
         Booking booking = Booking.builder()
-                .id(60L).customer(customer).service(service).address(address)
+                .id(60L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
                 .status(BookingStatus.PENDING).build();
         when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
 
-        assertThrows(BadRequestException.class,
+        BadRequestException ex = assertThrows(BadRequestException.class,
                 () -> bookingService.updateStatus(2L, 60L, BookingStatus.COMPLETED));
+        assertTrue(ex.getMessage().contains("Cannot move booking"));
     }
 
     // ---------- customer cancellation ----------
@@ -231,13 +235,77 @@ class BookingServiceTest {
     @Test
     void reject_cancelsPendingBooking() {
         Booking booking = Booking.builder()
-                .id(60L).customer(customer).service(service).address(address)
+                .id(60L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
                 .status(BookingStatus.PENDING).build();
         when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BookingResponse response = bookingService.reject(2L, 60L);
 
         assertEquals(BookingStatus.CANCELLED, response.getStatus());
+    }
+
+    // ---------- authorization: only the assigned electrician ----------
+
+    private Booking assignedBooking(BookingStatus status) {
+        return Booking.builder()
+                .id(60L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
+                .status(status).build();
+    }
+
+    private void assertBlocked(Runnable call) {
+        BadRequestException ex = assertThrows(BadRequestException.class, call::run);
+        assertTrue(ex.getMessage().contains("Only the electrician assigned"));
+        verify(bookingRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    void reject_blocksCustomer() {
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.PENDING)));
+        when(electricianRepository.findByUserId(1L)).thenReturn(Optional.empty());
+
+        assertBlocked(() -> bookingService.reject(1L, 60L));
+    }
+
+    @Test
+    void reject_blocksOtherElectrician() {
+        User otherUser = User.builder().id(3L).name("Other").role(Role.ELECTRICIAN).build();
+        Electrician other = Electrician.builder().id(22L).user(otherUser).isApproved(true).build();
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.PENDING)));
+        when(electricianRepository.findByUserId(3L)).thenReturn(Optional.of(other));
+
+        assertBlocked(() -> bookingService.reject(3L, 60L));
+    }
+
+    @Test
+    void reject_blocksUnassignedBooking() {
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .status(BookingStatus.PENDING).build();
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+
+        assertBlocked(() -> bookingService.reject(2L, 60L));
+    }
+
+    @Test
+    void updateStatus_blocksCustomerCompletingOwnBooking() {
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.IN_PROGRESS)));
+        when(electricianRepository.findByUserId(1L)).thenReturn(Optional.empty());
+
+        assertBlocked(() -> bookingService.updateStatus(1L, 60L, BookingStatus.COMPLETED));
+    }
+
+    @Test
+    void updateStatus_blocksOtherElectrician() {
+        User otherUser = User.builder().id(3L).name("Other").role(Role.ELECTRICIAN).build();
+        Electrician other = Electrician.builder().id(22L).user(otherUser).isApproved(true).build();
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.ACCEPTED)));
+        when(electricianRepository.findByUserId(3L)).thenReturn(Optional.of(other));
+
+        assertBlocked(() -> bookingService.updateStatus(3L, 60L, BookingStatus.IN_PROGRESS));
     }
 }

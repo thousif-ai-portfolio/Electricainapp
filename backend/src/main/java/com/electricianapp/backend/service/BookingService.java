@@ -149,6 +149,7 @@ public class BookingService {
     @Transactional
     public BookingResponse reject(Long userId, Long bookingId) {
         Booking booking = findBooking(bookingId);
+        requireAssignedElectrician(userId, booking);
         if (booking.getStatus() != BookingStatus.PENDING) {
             throw new BadRequestException("Only a pending booking can be rejected");
         }
@@ -165,6 +166,7 @@ public class BookingService {
     @Transactional
     public BookingResponse updateStatus(Long userId, Long bookingId, BookingStatus newStatus) {
         Booking booking = findBooking(bookingId);
+        requireAssignedElectrician(userId, booking);
         validateTransition(booking.getStatus(), newStatus);
         booking.setStatus(newStatus);
         booking = bookingRepository.save(booking);
@@ -271,6 +273,16 @@ public class BookingService {
         };
         if (!valid) {
             throw new BadRequestException("Cannot move booking from " + from + " to " + to);
+        }
+    }
+
+    /** Only the electrician assigned to a booking may reject it or move its status. */
+    private void requireAssignedElectrician(Long userId, Booking booking) {
+        boolean isAssigned = booking.getElectrician() != null && electricianRepository.findByUserId(userId)
+                .map(e -> e.getId().equals(booking.getElectrician().getId()))
+                .orElse(false);
+        if (!isAssigned) {
+            throw new BadRequestException("Only the electrician assigned to this booking can do that");
         }
     }
 
