@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -21,6 +22,10 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class BookingService {
+
+    /** Statuses in which a booking occupies the electrician's time. */
+    private static final List<BookingStatus> BUSY = List.of(BookingStatus.ACCEPTED, BookingStatus.IN_PROGRESS);
+    private static final int DEFAULT_DURATION_MINUTES = 60;
 
     private final BookingRepository bookingRepository;
     private final BookingStatusHistoryRepository historyRepository;
@@ -57,6 +62,12 @@ public class BookingService {
                 throw new BadRequestException("This electrician is not approved yet");
             }
             checkAvailability(electrician, request);
+            Booking requested = Booking.builder()
+                    .service(service)
+                    .bookingDate(request.getBookingDate())
+                    .preferredTime(request.getPreferredTime())
+                    .build();
+            checkNoClash(electrician, requested);
             amount = electricianServiceRepository.findByElectricianId(electrician.getId()).stream()
                     .filter(link -> link.getService().getId().equals(service.getId()))
                     .findFirst()
@@ -133,6 +144,7 @@ public class BookingService {
         if (booking.getStatus() != BookingStatus.PENDING) {
             throw new BadRequestException("Only a pending booking can be accepted");
         }
+        checkNoClash(electrician, booking);
 
         booking.setElectrician(electrician);
         booking.setStatus(BookingStatus.ACCEPTED);
@@ -149,6 +161,7 @@ public class BookingService {
     @Transactional
     public BookingResponse reject(Long userId, Long bookingId) {
         Booking booking = findBooking(bookingId);
+        requireAssignedElectrician(userId, booking);
         if (booking.getStatus() != BookingStatus.PENDING) {
             throw new BadRequestException("Only a pending booking can be rejected");
         }
@@ -165,6 +178,7 @@ public class BookingService {
     @Transactional
     public BookingResponse updateStatus(Long userId, Long bookingId, BookingStatus newStatus) {
         Booking booking = findBooking(bookingId);
+        requireAssignedElectrician(userId, booking);
         validateTransition(booking.getStatus(), newStatus);
         booking.setStatus(newStatus);
         booking = bookingRepository.save(booking);
@@ -263,6 +277,36 @@ public class BookingService {
         }
     }
 
+    /** The electrician must not already have an accepted/in-progress job overlapping this one. */
+    private void checkNoClash(Electrician electrician, Booking candidate) {
+        if (candidate.getBookingDate() == null) return; // undated (legacy) rows can't clash
+        LocalDateTime start = startOf(candidate);
+        LocalDateTime end = start.plusMinutes(durationOf(candidate));
+        // Longest job is a working day, so looking one day either side is enough.
+        bookingRepository.findByElectricianIdAndStatusInAndBookingDateBetween(
+                        electrician.getId(), BUSY, start.minusDays(1), end.plusDays(1))
+                .stream()
+                .filter(b -> b.getBookingDate() != null && !b.getId().equals(candidate.getId()))
+                .filter(b -> start.isBefore(startOf(b).plusMinutes(durationOf(b))) && startOf(b).isBefore(end))
+                .findFirst()
+                .ifPresent(b -> {
+                    throw new BadRequestException("The electrician already has a job at that time ("
+                            + startOf(b).toLocalDate() + " " + startOf(b).toLocalTime() + ")");
+                });
+    }
+
+    /** Same rule as checkAvailability: preferredTime, when set, overrides bookingDate's time. */
+    private static LocalDateTime startOf(Booking b) {
+        return b.getPreferredTime() != null
+                ? b.getBookingDate().toLocalDate().atTime(b.getPreferredTime())
+                : b.getBookingDate();
+    }
+
+    private static int durationOf(Booking b) {
+        Integer minutes = b.getService() == null ? null : b.getService().getDurationMinutes();
+        return minutes != null ? minutes : DEFAULT_DURATION_MINUTES;
+    }
+
     private void validateTransition(BookingStatus from, BookingStatus to) {
         boolean valid = switch (from) {
             case ACCEPTED -> to == BookingStatus.IN_PROGRESS || to == BookingStatus.CANCELLED;
@@ -271,6 +315,16 @@ public class BookingService {
         };
         if (!valid) {
             throw new BadRequestException("Cannot move booking from " + from + " to " + to);
+        }
+    }
+
+    /** Only the electrician assigned to a booking may reject it or move its status. */
+    private void requireAssignedElectrician(Long userId, Booking booking) {
+        boolean isAssigned = booking.getElectrician() != null && electricianRepository.findByUserId(userId)
+                .map(e -> e.getId().equals(booking.getElectrician().getId()))
+                .orElse(false);
+        if (!isAssigned) {
+            throw new BadRequestException("Only the electrician assigned to this booking can do that");
         }
     }
 

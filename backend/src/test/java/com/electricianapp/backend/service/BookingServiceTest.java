@@ -21,6 +21,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -179,6 +181,7 @@ class BookingServiceTest {
                 .service(service).address(address)
                 .status(BookingStatus.ACCEPTED).build();
         when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BookingResponse response = bookingService.updateStatus(2L, 60L, BookingStatus.IN_PROGRESS);
@@ -189,12 +192,15 @@ class BookingServiceTest {
     @Test
     void updateStatus_rejectsPendingToCompleted() {
         Booking booking = Booking.builder()
-                .id(60L).customer(customer).service(service).address(address)
+                .id(60L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
                 .status(BookingStatus.PENDING).build();
         when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
 
-        assertThrows(BadRequestException.class,
+        BadRequestException ex = assertThrows(BadRequestException.class,
                 () -> bookingService.updateStatus(2L, 60L, BookingStatus.COMPLETED));
+        assertTrue(ex.getMessage().contains("Cannot move booking"));
     }
 
     // ---------- customer cancellation ----------
@@ -231,13 +237,133 @@ class BookingServiceTest {
     @Test
     void reject_cancelsPendingBooking() {
         Booking booking = Booking.builder()
-                .id(60L).customer(customer).service(service).address(address)
+                .id(60L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
                 .status(BookingStatus.PENDING).build();
         when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BookingResponse response = bookingService.reject(2L, 60L);
 
         assertEquals(BookingStatus.CANCELLED, response.getStatus());
+    }
+
+    // ---------- authorization: only the assigned electrician ----------
+
+    private Booking assignedBooking(BookingStatus status) {
+        return Booking.builder()
+                .id(60L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
+                .status(status).build();
+    }
+
+    private void assertBlocked(Runnable call) {
+        BadRequestException ex = assertThrows(BadRequestException.class, call::run);
+        assertTrue(ex.getMessage().contains("Only the electrician assigned"));
+        verify(bookingRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    void reject_blocksCustomer() {
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.PENDING)));
+        when(electricianRepository.findByUserId(1L)).thenReturn(Optional.empty());
+
+        assertBlocked(() -> bookingService.reject(1L, 60L));
+    }
+
+    @Test
+    void reject_blocksOtherElectrician() {
+        User otherUser = User.builder().id(3L).name("Other").role(Role.ELECTRICIAN).build();
+        Electrician other = Electrician.builder().id(22L).user(otherUser).isApproved(true).build();
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.PENDING)));
+        when(electricianRepository.findByUserId(3L)).thenReturn(Optional.of(other));
+
+        assertBlocked(() -> bookingService.reject(3L, 60L));
+    }
+
+    @Test
+    void reject_blocksUnassignedBooking() {
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .status(BookingStatus.PENDING).build();
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+
+        assertBlocked(() -> bookingService.reject(2L, 60L));
+    }
+
+    @Test
+    void updateStatus_blocksCustomerCompletingOwnBooking() {
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.IN_PROGRESS)));
+        when(electricianRepository.findByUserId(1L)).thenReturn(Optional.empty());
+
+        assertBlocked(() -> bookingService.updateStatus(1L, 60L, BookingStatus.COMPLETED));
+    }
+
+    @Test
+    void updateStatus_blocksOtherElectrician() {
+        User otherUser = User.builder().id(3L).name("Other").role(Role.ELECTRICIAN).build();
+        Electrician other = Electrician.builder().id(22L).user(otherUser).isApproved(true).build();
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(assignedBooking(BookingStatus.ACCEPTED)));
+        when(electricianRepository.findByUserId(3L)).thenReturn(Optional.of(other));
+
+        assertBlocked(() -> bookingService.updateStatus(3L, 60L, BookingStatus.IN_PROGRESS));
+    }
+
+    // ---------- double booking ----------
+
+    private void electricianAlreadyBusyAt(LocalDateTime start) {
+        Booking busy = Booking.builder()
+                .id(70L).customer(customer).electrician(approvedElectrician)
+                .service(service).address(address)
+                .bookingDate(start).status(BookingStatus.ACCEPTED).build();
+        when(bookingRepository.findByElectricianIdAndStatusInAndBookingDateBetween(
+                eq(20L), anyCollection(), any(), any())).thenReturn(List.of(busy));
+    }
+
+    @Test
+    void accept_blocksJobOverlappingAnAcceptedOne() {
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        service.setDurationMinutes(60);
+        electricianAlreadyBusyAt(start);
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .bookingDate(start.plusMinutes(30)).status(BookingStatus.PENDING).build();
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> bookingService.accept(2L, 60L));
+        assertTrue(ex.getMessage().contains("already has a job"));
+        verify(bookingRepository, never()).save(any());
+    }
+
+    @Test
+    void accept_allowsJobRightAfterAnAcceptedOne() {
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        service.setDurationMinutes(60);
+        electricianAlreadyBusyAt(start);
+        Booking booking = Booking.builder()
+                .id(60L).customer(customer).service(service).address(address)
+                .bookingDate(start.plusMinutes(60)).status(BookingStatus.PENDING).build();
+        when(electricianRepository.findByUserId(2L)).thenReturn(Optional.of(approvedElectrician));
+        when(bookingRepository.findById(60L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertEquals(BookingStatus.ACCEPTED, bookingService.accept(2L, 60L).getStatus());
+    }
+
+    @Test
+    void createBooking_blocksRequestedElectricianWhoIsBusy() {
+        CreateBookingRequest r = request(20L);
+        service.setDurationMinutes(60);
+        electricianAlreadyBusyAt(r.getBookingDate().minusMinutes(15));
+        when(customerRepository.findByUserId(1L)).thenReturn(Optional.of(customer));
+        when(electricalServiceRepository.findById(40L)).thenReturn(Optional.of(service));
+        when(addressRepository.findById(50L)).thenReturn(Optional.of(address));
+        when(electricianRepository.findById(20L)).thenReturn(Optional.of(approvedElectrician));
+
+        assertThrows(BadRequestException.class, () -> bookingService.createBooking(1L, r));
+        verify(bookingRepository, never()).save(any());
     }
 }

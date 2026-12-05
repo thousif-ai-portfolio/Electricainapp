@@ -37,7 +37,10 @@ test.describe('Booking wizard', () => {
     await expect(page.getByText('Confirm your booking')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm booking' }).click();
 
-    // Lands on My Bookings with the new PENDING booking.
+    // Confirmation page first, then My Bookings lists the new PENDING booking.
+    await expect(page).toHaveURL(/booking-confirmed/);
+    await expect(page.getByRole('heading', { name: 'Booking confirmed' })).toBeVisible();
+    await page.getByRole('link', { name: 'All my bookings' }).click();
     await expect(page).toHaveURL(/my-bookings/);
     await expect(page.getByText('PENDING').first()).toBeVisible();
   });

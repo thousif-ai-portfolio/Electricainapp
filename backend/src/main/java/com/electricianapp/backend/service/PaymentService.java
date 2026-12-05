@@ -29,7 +29,9 @@ public class PaymentService {
     private final PaymentGateway paymentGateway;
     private final NotificationService notificationService;
 
-    @Transactional
+    // noRollbackFor: a declined charge throws to tell the client, but its FAILED
+    // record must still be committed for the audit trail.
+    @Transactional(noRollbackFor = BadRequestException.class)
     public PaymentResponse pay(Long userId, CreatePaymentRequest request) {
         Customer customer = customerRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer profile not found"));
@@ -43,8 +45,13 @@ public class PaymentService {
         if (booking.getStatus() != BookingStatus.COMPLETED) {
             throw new BadRequestException("Booking must be completed before payment");
         }
-        if (paymentRepository.findByBookingId(booking.getId()).isPresent()) {
+        // One payment row per booking: a previous FAILED attempt is reused for the retry.
+        Payment payment = paymentRepository.findByBookingId(booking.getId()).orElse(null);
+        if (payment != null && payment.getPaymentStatus() != PaymentStatus.FAILED) {
             throw new BadRequestException("This booking has already been paid for");
+        }
+        if (payment == null) {
+            payment = Payment.builder().booking(booking).build();
         }
 
         // Charge through the gateway — the transaction id comes from the gateway,
@@ -52,14 +59,11 @@ public class PaymentService {
         PaymentGateway.Result result = paymentGateway.charge(
                 booking.getId(), booking.getTotalAmount(), request.getPaymentMethod());
 
-        Payment payment = Payment.builder()
-                .booking(booking)
-                .amount(booking.getTotalAmount())
-                .paymentMethod(request.getPaymentMethod())
-                .transactionId(result.transactionId())
-                .paymentStatus(result.success() ? PaymentStatus.SUCCESS : PaymentStatus.FAILED)
-                .paidAt(result.success() ? LocalDateTime.now() : null)
-                .build();
+        payment.setAmount(booking.getTotalAmount());
+        payment.setPaymentMethod(request.getPaymentMethod());
+        payment.setTransactionId(result.transactionId());
+        payment.setPaymentStatus(result.success() ? PaymentStatus.SUCCESS : PaymentStatus.FAILED);
+        payment.setPaidAt(result.success() ? LocalDateTime.now() : null);
         payment = paymentRepository.save(payment);
 
         if (!result.success()) {

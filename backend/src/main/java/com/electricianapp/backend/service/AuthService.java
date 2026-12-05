@@ -12,6 +12,7 @@ import com.electricianapp.backend.repository.CustomerRepository;
 import com.electricianapp.backend.repository.ElectricianRepository;
 import com.electricianapp.backend.repository.UserRepository;
 import com.electricianapp.backend.security.JwtService;
+import com.electricianapp.backend.security.RateLimiter;
 import com.electricianapp.backend.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -19,6 +20,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +34,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+    private final RateLimiter rateLimiter;
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
@@ -70,6 +75,7 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
+        rateLimiter.check("login:" + request.getEmail().trim().toLowerCase(Locale.ROOT), 10, Duration.ofMinutes(15));
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword()));
 
